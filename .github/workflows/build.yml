@@ -1,0 +1,47 @@
+name: Build ESP32 Firmware
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install arduino-cli
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | BINDIR=/usr/local/bin sh
+
+      - name: Install ESP32 core
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+
+      - name: Compile
+        run: |
+          arduino-cli compile \
+            --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PSRAM=opi,FlashMode=dio,PartitionScheme=default" \
+            --output-dir build \
+            sketch
+
+      - name: Merge to single bin
+        run: |
+          pip install esptool
+          BOOT_APP0=$(find ~/.arduino15/packages/esp32/hardware/esp32 -name boot_app0.bin | head -1)
+          esptool.py --chip esp32s3 merge_bin \
+            -o merged.bin \
+            --flash_mode dio --flash_size 16MB \
+            0x0 build/sketch.ino.bootloader.bin \
+            0x8000 build/sketch.ino.partitions.bin \
+            0xe000 "$BOOT_APP0" \
+            0x10000 build/sketch.ino.bin
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: esp32-firmware
+          path: merged.bin
